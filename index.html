@@ -101,47 +101,41 @@
 </div>
 
 <script>
-// --- НАСТРОЙКИ SUPABASE (ВСТАВЬ СВОИ ДАННЫЕ СЮДА) ---
-const SUPABASE_URL = 'https://YOUR_PROJECT_ID.supabase.co';
-const SUPABASE_KEY = 'YOUR_ANON_PUBLIC_KEY';
-let sb = null;
-if (SUPABASE_URL.startsWith('https://') && !SUPABASE_URL.includes('YOUR_PROJECT')) {
-  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-}
+const SUPABASE_URL = 'https://supabase.co';
+const SUPABASE_KEY = 'sb_publishable___HGwm7aex4HW3iJED6nhg__yVaKSHu';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-// --- СОСТОЯНИЕ ИГРЫ ---
 let board = [], mode = 'corners_3x4', turn = 'w', selected = null, validMoves = [], gameOver = false;
-let isOnline = false, myColor = 'w', roomChannel = null, currentUser = 'Player1', opponentUser = 'Guest';
+let isOnline = false, myColor = 'w', roomChannel = null, currentUser = 'Player1';
 
-// --- АВТОРИЗАЦИЯ И РЕЙТИНГ В ОБЛАКЕ ---
 async function loginUser() {
   const name = document.getElementById('username-input').value.trim();
   if (!name) return;
   currentUser = name;
-  if (sb) {
-    const { data } = await sb.from('players').select('*').eq('username', currentUser).single();
-    if (!data) await sb.from('players').insert([{ username: currentUser, elo: 1200, wins: 0 }]);
-    loadLeaderboard();
-  }
+  const { data } = await sb.from('players').select('*').eq('username', currentUser).maybeSingle();
+  if (!data) await sb.from('players').insert([{ username: currentUser, elo: 1200, wins: 0 }]);
+  loadLeaderboard();
   alert(`Вы вошли как ${currentUser}`);
 }
 
 async function loadLeaderboard() {
   const lb = document.getElementById('leaderboard');
-  if (!sb) {
-    lb.innerHTML = 'Подключите ключи Supabase в коде для общего рейтинга.';
+  const { data, error } = await sb.from('players').select('*').order('elo', { ascending: false }).limit(5);
+  if (error) {
+    lb.innerHTML = 'Ошибка загрузки рейтинга. Проверьте SQL-таблицу.';
     return;
   }
-  const { data } = await sb.from('players').select('*').order('elo', { ascending: false }).limit(5);
-  if (data) {
+  if (data && data.length > 0) {
     lb.innerHTML = data.map((p, i) => `<div class="log-item"><span>#${i+1} <b>${p.username}</b></span><span>⭐ ${p.elo} (${p.wins} побед)</span></div>`).join('');
+  } else {
+    lb.innerHTML = 'Пока нет игроков. Введите ник и нажмите «Войти»!';
   }
 }
 
 async function recordOnlineWin(winnerColor) {
-  if (!sb || !isOnline) return;
+  if (!isOnline) return;
   const iWon = winnerColor === myColor;
-  const { data } = await sb.from('players').select('*').eq('username', currentUser).single();
+  const { data } = await sb.from('players').select('*').eq('username', currentUser).maybeSingle();
   if (data) {
     const newElo = Math.max(100, data.elo + (iWon ? 24 : -24));
     const newWins = data.wins + (iWon ? 1 : 0);
@@ -150,9 +144,7 @@ async function recordOnlineWin(winnerColor) {
   }
 }
 
-// --- ОНЛАЙН-КОМНАТЫ (REALTIME) ---
 function joinOnline(color) {
-  if (!sb) return alert('Сначала вставьте URL и Key от Supabase в начало скрипта!');
   const room = document.getElementById('room-input').value.trim();
   if (!room) return alert('Введите код комнаты!');
   if (roomChannel) sb.removeChannel(roomChannel);
@@ -177,13 +169,12 @@ function joinOnline(color) {
 }
 
 function startLocal() {
-  if (roomChannel && sb) sb.removeChannel(roomChannel);
+  if (roomChannel) sb.removeChannel(roomChannel);
   isOnline = false;
   initBoardState();
   document.getElementById('net-status').innerText = 'Режим: Локальный (2 игрока на экране)';
 }
 
-// --- ИНИЦИАЛИЗАЦИЯ ДОСКИ ---
 function initBoardState() {
   mode = document.getElementById('mode-select').value;
   board = Array.from({ length: 8 }, () => Array(8).fill(null));
@@ -206,7 +197,6 @@ function initBoardState() {
   render();
 }
 
-// --- ГЕНЕРАТОР ХОДОВ (С СЕРИЙНЫМ ВЗЯТИЕМ В ШАШКАХ) ---
 function getCheckersCaptures(state, r, c, piece, pathCaptured = []) {
   const diag = [[1,1], [1,-1], [-1,1], [-1,-1]];
   let results = [];
@@ -313,7 +303,6 @@ function applyMove(state, move, currentMode) {
   return next;
 }
 
-// --- ПРОДВИНУТЫЙ ОЦЕНЩИК ПОЗИЦИИ И БРИЛЛИАНТОВЫЕ ХОДЫ (!!) ---
 function evaluateBoard(state, currentMode) {
   let score = 0;
   for (let r = 0; r < 8; r++) {
@@ -378,7 +367,6 @@ function analyzeUserMove(prevState, userMove, player) {
   let jumpDist = Math.abs(userMove.from[0] - userMove.to[0]) + Math.abs(userMove.from[1] - userMove.to[1]);
 
   let label = '', color = '';
-  // Условие Бриллиантового хода: лучший ход + большой отрыв от второго варианта или длинная комбинация
   if (diff === 0 && (uniquenessGap >= 1.8 || userMove.captured.length >= 2 || jumpDist >= 6)) {
     label = '!! Бриллиантовый ход!'; color = '#1baca6';
   } else if (diff === 0) {
@@ -421,7 +409,6 @@ function drawBestArrow(move) {
   `;
 }
 
-// --- ПРОВЕРКА ПОБЕДЫ И ОТРИСОВКА ---
 function checkWin() {
   if (mode === 'corners_3x4') {
     let wWin = true, bWin = true;
@@ -477,7 +464,7 @@ function render() {
 
 function handleCellClick(r, c, allValid) {
   if (gameOver) return;
-  if (isOnline && turn !== myColor) return; // В онлайне нельзя ходить за соперника
+  if (isOnline && turn !== myColor) return;
 
   const chosenMove = validMoves.find(m => m.to[0] === r && m.to[1] === c);
   if (chosenMove) {
