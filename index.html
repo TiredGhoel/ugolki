@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Уголки и Шашки Online — Рейтинг и Анализ</title>
+<title>Уголки и Шашки Online — Бот, Рейтинг и Анализ</title>
 <script>
   const cdnScript = document.createElement('script');
   cdnScript.src = 'https://cdn.jsdelivr.' + 'net/npm/@supabase/supabase-js@2';
@@ -41,24 +41,24 @@
   .piece.white { background: #f8f8f8; color: #222; border: 2px solid #ccc; }
   .piece.black { background: #2c2b29; color: #f5c542; border: 2px solid #111; }
   .sidebar {
-    background: var(--panel); padding: 14px; border-radius: 8px; width: min(88vw, 360px);
-    display: flex; flex-direction: column; gap: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    background: var(--panel); padding: 14px; border-radius: 8px; width: min(88vw, 370px);
+    display: flex; flex-direction: column; gap: 9px; box-shadow: 0 4px 12px rgba(0,0,0,0.3);
   }
   input, select, button {
-    width: 100%; padding: 9px; border-radius: 6px; border: none; font-size: 0.9rem; font-weight: 600;
+    width: 100%; padding: 9px; border-radius: 6px; border: none; font-size: 0.88rem; font-weight: 600;
   }
   input, select { background: #3c3934; color: #fff; }
   button { background: var(--accent); color: #fff; cursor: pointer; transition: 0.2s; }
   button.secondary { background: #4a4742; }
   button:hover { filter: brightness(1.1); }
   .row { display: flex; gap: 8px; }
-  .status-box { background: #1e1c1a; padding: 10px; border-radius: 6px; color: #fff; text-align: center; font-size: 0.9rem; }
-  .eval-badge { display: inline-block; padding: 3px 8px; border-radius: 4px; font-weight: bold; margin-top: 5px; font-size: 0.85rem; }
+  .status-box { background: #1e1c1a; padding: 10px; border-radius: 6px; color: #fff; text-align: center; font-size: 0.88rem; }
+  .eval-badge { display: inline-block; padding: 3px 8px; border-radius: 4px; font-weight: bold; margin-top: 5px; font-size: 0.84rem; }
   .log, .leaderboard {
-    max-height: 130px; overflow-y: auto; background: #1e1c1a; padding: 8px; border-radius: 6px; font-size: 0.82rem;
+    max-height: 120px; overflow-y: auto; background: #1e1c1a; padding: 8px; border-radius: 6px; font-size: 0.82rem;
   }
   .log-item { display: flex; justify-content: space-between; border-bottom: 1px solid #2c2a27; padding: 3px 0; }
-  .section-title { font-size: 0.8rem; text-transform: uppercase; color: #888; margin-top: 4px; }
+  .section-title { font-size: 0.78rem; text-transform: uppercase; color: #888; margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -83,16 +83,30 @@
       <option value="checkers">Русские шашки (Серийное взятие)</option>
     </select>
 
-    <div class="section-title">Онлайн игра (Комната)</div>
+    <div class="section-title">Одиночная / Локальная игра</div>
     <div class="row">
-      <input type="text" id="room-input" placeholder="Код комнаты (напр. 777)">
-      <button onclick="joinOnline('w')">За Белых</button>
-      <button class="secondary" onclick="joinOnline('b')">За Чёрных</button>
+      <select id="opponent-select">
+        <option value="bot_easy">🤖 Бот (Новичок)</option>
+        <option value="bot_med" selected>🤖 Бот (Любитель)</option>
+        <option value="bot_hard">🤖 Бот (Мастер)</option>
+        <option value="local_2p">👥 2 игрока на 1 экране</option>
+      </select>
+      <select id="side-select" style="width: 48%;">
+        <option value="w">⚪ За Белых</option>
+        <option value="b">⚫ За Чёрных</option>
+      </select>
     </div>
-    <button class="secondary" onclick="startLocal()">Локально (2 игрока на 1 экране)</button>
+    <button onclick="startOfflineGame()">Начать игру</button>
+
+    <div class="section-title">Онлайн игра по сети (Комната)</div>
+    <div class="row">
+      <input type="text" id="room-input" placeholder="Код (напр. 777)">
+      <button class="secondary" onclick="joinOnline('w')">Белые</button>
+      <button class="secondary" onclick="joinOnline('b')">Чёрные</button>
+    </div>
 
     <div class="status-box">
-      <div id="net-status" style="font-size:0.78rem; color:#81b64c;">Режим: Локальный</div>
+      <div id="net-status" style="font-size:0.78rem; color:#81b64c;">Режим: Против Бота (Любитель)</div>
       <div id="turn-text" style="margin-top:4px;">Ход белых</div>
       <div id="eval-text">Сделайте ход для анализа</div>
     </div>
@@ -111,7 +125,8 @@ const SUPABASE_KEY = 'sb_publishable___HGwm7aex4HW3iJED6nhg__yVaKSHu';
 let sb = null;
 
 let board = [], mode = 'corners_3x4', turn = 'w', selected = null, validMoves = [], gameOver = false;
-let isOnline = false, myColor = 'w', roomChannel = null, currentUser = 'Player1';
+let gameType = 'bot_med'; // 'bot_easy', 'bot_med', 'bot_hard', 'local_2p', 'online'
+let myColor = 'w', roomChannel = null, currentUser = 'Player1', botThinking = false;
 
 function initApp() {
   sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -145,7 +160,7 @@ async function loadLeaderboard() {
 }
 
 async function recordOnlineWin(winnerColor) {
-  if (!isOnline || !sb) return;
+  if (gameType !== 'online' || !sb) return;
   const iWon = winnerColor === myColor;
   const { data } = await sb.from('players').select('*').eq('username', currentUser).maybeSingle();
   if (data) {
@@ -162,7 +177,7 @@ function joinOnline(color) {
   if (!room) return alert('Введите код комнаты!');
   if (roomChannel) sb.removeChannel(roomChannel);
 
-  isOnline = true;
+  gameType = 'online';
   myColor = color;
   initBoardState();
   document.getElementById('net-status').innerText = `Онлайн | Комната: ${room} | Вы: ${color === 'w' ? 'Белые' : 'Чёрные'}`;
@@ -181,17 +196,29 @@ function joinOnline(color) {
     .subscribe();
 }
 
-function startLocal() {
+function startOfflineGame() {
   if (roomChannel && sb) sb.removeChannel(roomChannel);
-  isOnline = false;
+  gameType = document.getElementById('opponent-select').value;
+  myColor = document.getElementById('side-select').value;
   initBoardState();
-  document.getElementById('net-status').innerText = 'Режим: Локальный (2 игрока на экране)';
+
+  const names = {
+    bot_easy: 'Против Бота (Новичок)',
+    bot_med: 'Против Бота (Любитель)',
+    bot_hard: 'Против Бота (Мастер)',
+    local_2p: 'Локально (2 игрока на экране)'
+  };
+  document.getElementById('net-status').innerText = `Режим: ${names[gameType]}`;
+
+  if (gameType.startsWith('bot_') && myColor === 'b') {
+    triggerBotTurn();
+  }
 }
 
 function initBoardState() {
   mode = document.getElementById('mode-select').value;
   board = Array.from({ length: 8 }, () => Array(8).fill(null));
-  turn = 'w'; selected = null; validMoves = []; gameOver = false;
+  turn = 'w'; selected = null; validMoves = []; gameOver = false; botThinking = false;
   document.getElementById('move-log').innerHTML = '';
   document.getElementById('arrow-layer').innerHTML = '';
   document.getElementById('turn-text').innerText = 'Ход белых';
@@ -210,6 +237,74 @@ function initBoardState() {
   render();
 }
 
+// --- ЛОГИКА ХОДА БОТА ---
+function triggerBotTurn() {
+  if (gameOver) return;
+  botThinking = true;
+  document.getElementById('turn-text').innerText = '🤖 Бот думает...';
+
+  setTimeout(() => {
+    const botColor = myColor === 'w' ? 'b' : 'w';
+    const allMoves = getAllMoves(board, botColor, mode);
+    if (allMoves.length === 0) {
+      botThinking = false;
+      postMoveCheck();
+      return;
+    }
+
+    let chosenMove = null;
+    if (gameType === 'bot_easy') {
+      // Новичок: 60% случайный ход, 40% простая оценка
+      if (Math.random() < 0.6) {
+        chosenMove = allMoves[Math.floor(Math.random() * allMoves.length)];
+      } else {
+        chosenMove = pickBestBotMove(allMoves, botColor, 1);
+      }
+    } else if (gameType === 'bot_med') {
+      // Любитель: глубина 2 + небольшая погрешность
+      chosenMove = pickBestBotMove(allMoves, botColor, 2, 0.35);
+    } else {
+      // Мастер: глубина 3 без ошибок
+      chosenMove = pickBestBotMove(allMoves, botColor, 3, 0);
+    }
+
+    board = applyMove(board, chosenMove, mode);
+    logBotMove(chosenMove, botColor);
+    turn = myColor;
+    botThinking = false;
+    postMoveCheck();
+    render();
+  }, 350);
+}
+
+function pickBestBotMove(moves, botColor, depth, noise = 0) {
+  let bestScore = botColor === 'w' ? -Infinity : Infinity;
+  let bestMoves = [];
+
+  for (let m of moves) {
+    let sc = minimax(applyMove(board, m, mode), depth - 1, -Infinity, Infinity, botColor !== 'w', mode);
+    if (noise > 0) sc += (Math.random() - 0.5) * noise;
+
+    if (botColor === 'w') {
+      if (sc > bestScore) { bestScore = sc; bestMoves = [m]; }
+      else if (sc === bestScore) bestMoves.push(m);
+    } else {
+      if (sc < bestScore) { bestScore = sc; bestMoves = [m]; }
+      else if (sc === bestScore) bestMoves.push(m);
+    }
+  }
+  return bestMoves[Math.floor(Math.random() * bestMoves.length)];
+}
+
+function logBotMove(move, botColor) {
+  const log = document.getElementById('move-log');
+  const item = document.createElement('div');
+  item.className = 'log-item';
+  item.innerHTML = `<span>🤖 ${botColor === 'w' ? '⚪' : '⚫'} ${coordToStr(move.from)}→${coordToStr(move.to)}</span><span style="color:#888">Ход бота</span>`;
+  log.prepend(item);
+}
+
+// --- ГЕНЕРАТОР ХОДОВ ---
 function getCheckersCaptures(state, r, c, piece, pathCaptured = []) {
   const diag = [[1,1], [1,-1], [-1,1], [-1,-1]];
   let results = [];
@@ -476,8 +571,9 @@ function render() {
 }
 
 function handleCellClick(r, c, allValid) {
-  if (gameOver) return;
-  if (isOnline && turn !== myColor) return;
+  if (gameOver || botThinking) return;
+  if (gameType === 'online' && turn !== myColor) return;
+  if (gameType.startsWith('bot_') && turn !== myColor) return;
 
   const chosenMove = validMoves.find(m => m.to[0] === r && m.to[1] === c);
   if (chosenMove) {
@@ -486,11 +582,16 @@ function handleCellClick(r, c, allValid) {
     selected = null; validMoves = [];
     turn = turn === 'w' ? 'b' : 'w';
 
-    if (isOnline && roomChannel) {
+    if (gameType === 'online' && roomChannel) {
       roomChannel.send({ type: 'broadcast', event: 'move', payload: { move: chosenMove, mode } });
     }
+
     postMoveCheck();
     render();
+
+    if (!gameOver && gameType.startsWith('bot_') && turn !== myColor) {
+      triggerBotTurn();
+    }
     return;
   }
 
