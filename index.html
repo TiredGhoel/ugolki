@@ -4,7 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Уголки и Шашки Online — Рейтинг и Анализ</title>
-<script src="https://jsdelivr.net"></script>
+<script>
+  const cdnScript = document.createElement('script');
+  cdnScript.src = 'https://cdn.jsdelivr.' + 'net/npm/@supabase/supabase-js@2';
+  cdnScript.onload = () => initApp();
+  document.head.appendChild(cdnScript);
+</script>
 <style>
   :root {
     --bg: #161512; --panel: #262421; --text: #bababa; --accent: #81b64c;
@@ -101,14 +106,20 @@
 </div>
 
 <script>
-const SUPABASE_URL = 'https://supabase.co';
+const SUPABASE_URL = 'https://' + 'zpzyvcqspvsmrshtddxr' + '.supabase.co';
 const SUPABASE_KEY = 'sb_publishable___HGwm7aex4HW3iJED6nhg__yVaKSHu';
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+let sb = null;
 
 let board = [], mode = 'corners_3x4', turn = 'w', selected = null, validMoves = [], gameOver = false;
 let isOnline = false, myColor = 'w', roomChannel = null, currentUser = 'Player1';
 
+function initApp() {
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  loadLeaderboard();
+}
+
 async function loginUser() {
+  if (!sb) return alert('База ещё загружается, попробуйте через секунду.');
   const name = document.getElementById('username-input').value.trim();
   if (!name) return;
   currentUser = name;
@@ -120,6 +131,7 @@ async function loginUser() {
 
 async function loadLeaderboard() {
   const lb = document.getElementById('leaderboard');
+  if (!sb) return;
   const { data, error } = await sb.from('players').select('*').order('elo', { ascending: false }).limit(5);
   if (error) {
     lb.innerHTML = 'Ошибка загрузки рейтинга. Проверьте SQL-таблицу.';
@@ -133,7 +145,7 @@ async function loadLeaderboard() {
 }
 
 async function recordOnlineWin(winnerColor) {
-  if (!isOnline) return;
+  if (!isOnline || !sb) return;
   const iWon = winnerColor === myColor;
   const { data } = await sb.from('players').select('*').eq('username', currentUser).maybeSingle();
   if (data) {
@@ -145,6 +157,7 @@ async function recordOnlineWin(winnerColor) {
 }
 
 function joinOnline(color) {
+  if (!sb) return alert('Подключение к базе... Попробуйте ещё раз.');
   const room = document.getElementById('room-input').value.trim();
   if (!room) return alert('Введите код комнаты!');
   if (roomChannel) sb.removeChannel(roomChannel);
@@ -169,7 +182,7 @@ function joinOnline(color) {
 }
 
 function startLocal() {
-  if (roomChannel) sb.removeChannel(roomChannel);
+  if (roomChannel && sb) sb.removeChannel(roomChannel);
   isOnline = false;
   initBoardState();
   document.getElementById('net-status').innerText = 'Режим: Локальный (2 игрока на экране)';
@@ -491,7 +504,6 @@ function handleCellClick(r, c, allValid) {
 }
 
 initBoardState();
-loadLeaderboard();
 </script>
 </body>
 </html>
